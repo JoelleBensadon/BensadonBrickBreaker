@@ -4,15 +4,27 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 
-public class GamePanel extends JPanel implements ActionListener {
+public class GamePanel extends JPanel
+        implements ActionListener {
 
-    Game game = new Game();
+    Game game;
     Timer timer;
+    AIPlayer aiPlayer;
 
     boolean leftPressed;
     boolean rightPressed;
 
+    int startingPosition;
+
     public GamePanel() {
+        this(null);
+    }
+
+    public GamePanel(AIPlayer aiPlayer) {
+
+        this.aiPlayer = aiPlayer;
+
+        resetGame();
 
         setPreferredSize(new Dimension(800, 600));
         setBackground(Color.BLACK);
@@ -22,6 +34,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
             @Override
             public void keyPressed(KeyEvent e) {
+
                 if (e.getKeyCode() == KeyEvent.VK_LEFT) {
                     leftPressed = true;
                 }
@@ -31,12 +44,13 @@ public class GamePanel extends JPanel implements ActionListener {
                 }
 
                 if (e.getKeyCode() == KeyEvent.VK_R) {
-                    game = new Game();
+                    resetGame();
                 }
             }
 
             @Override
             public void keyReleased(KeyEvent e) {
+
                 if (e.getKeyCode() == KeyEvent.VK_LEFT) {
                     leftPressed = false;
                 }
@@ -51,8 +65,19 @@ public class GamePanel extends JPanel implements ActionListener {
         timer.start();
     }
 
+    public void resetGame() {
+
+        game = new Game(aiPlayer != null);
+
+        startingPosition = game.paddle.x;
+
+        leftPressed = false;
+        rightPressed = false;
+    }
+
     @Override
     public void addNotify() {
+
         super.addNotify();
         requestFocusInWindow();
     }
@@ -62,12 +87,19 @@ public class GamePanel extends JPanel implements ActionListener {
 
         if (!game.gameOver && !game.won) {
 
-            if (leftPressed) {
-                game.paddle.moveLeft();
-            }
+            if (aiPlayer != null) {
 
-            if (rightPressed) {
-                game.paddle.moveRight();
+                aiPlayer.play(game);
+
+            } else {
+
+                if (leftPressed) {
+                    game.paddle.moveLeft();
+                }
+
+                if (rightPressed) {
+                    game.paddle.moveRight();
+                }
             }
 
             game.update();
@@ -78,9 +110,11 @@ public class GamePanel extends JPanel implements ActionListener {
 
     @Override
     protected void paintComponent(Graphics g) {
+
         super.paintComponent(g);
 
         g.setColor(Color.WHITE);
+
         g.fillOval(
                 (int) game.ball.x,
                 (int) game.ball.y,
@@ -89,6 +123,7 @@ public class GamePanel extends JPanel implements ActionListener {
         );
 
         g.setColor(Color.CYAN);
+
         g.fillRect(
                 game.paddle.x,
                 game.paddle.y,
@@ -97,9 +132,11 @@ public class GamePanel extends JPanel implements ActionListener {
         );
 
         for (Brick brick : game.bricks) {
+
             if (!brick.destroyed) {
 
                 g.setColor(Color.PINK);
+
                 g.fillRect(
                         brick.x,
                         brick.y,
@@ -110,11 +147,57 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         g.setColor(Color.WHITE);
-        g.setFont(new Font("Arial", Font.BOLD, 18));
-        g.drawString("Score: " + game.score, 20, 30);
+        g.setFont(new Font("Arial", Font.BOLD, 15));
+
+        g.drawString(
+                "Bricks: " + game.bricksHit + "/50",
+                20, 20
+        );
+
+        g.drawString(
+                "Paddle hits: " + game.paddleHits,
+                170, 20
+        );
+
+        g.drawString(
+                "Fitness: " + (int) game.getFitness(),
+                350, 20
+        );
+
+        g.drawString(
+                aiPlayer == null ? "Human" : "AI",
+                700, 20
+        );
+
+        g.drawString(
+                "Starting paddle X: " + startingPosition,
+                20, 42
+        );
+
+        g.drawString(
+                "Steps: " + game.steps,
+                350, 42
+        );
+
+        if (aiPlayer != null) {
+
+            if (game.consecutiveEmptyHits >= 3) {
+                g.setColor(Color.RED);
+            } else {
+                g.setColor(Color.WHITE);
+            }
+
+            g.drawString(
+                    "Empty hits: "
+                            + game.consecutiveEmptyHits
+                            + "/5",
+                    550, 42
+            );
+        }
 
         if (game.gameOver || game.won) {
 
+            g.setColor(Color.WHITE);
             g.setFont(new Font("Arial", Font.BOLD, 40));
 
             if (game.won) {
@@ -124,7 +207,26 @@ public class GamePanel extends JPanel implements ActionListener {
             }
 
             g.setFont(new Font("Arial", Font.PLAIN, 20));
-            g.drawString("Press R to restart", 320, 340);
+
+            if (game.hitLimitReached) {
+
+                g.drawString(
+                        "Five consecutive empty hits",
+                        265, 335
+                );
+
+            } else if (game.missedBall) {
+
+                g.drawString(
+                        "Ball missed the paddle",
+                        290, 335
+                );
+            }
+
+            g.drawString(
+                    "Press R to restart",
+                    320, 370
+            );
         }
     }
 }
