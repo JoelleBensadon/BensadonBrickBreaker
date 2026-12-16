@@ -161,6 +161,10 @@ The targeting statistics at the bottom of the game window show how accurately th
 
 [Watch the AI Targeting Demonstration](media/ai-targeting-demo.mov)
 
+https://github.com/user-attachments/assets/8c655be0-13ea-44d6-aae9-508e56f1e617
+
+
+
 ## How to Run
 
 1. Clone the repository.
