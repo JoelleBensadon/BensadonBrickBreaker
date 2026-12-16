@@ -1,185 +1,437 @@
+
 package brickbreaker;
 
-import org.neuroph.nnet.MultiLayerPerceptron;
-import org.neuroph.util.TransferFunctionType;
-
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
+import java.util.Comparator;
 
-class AIPlayer {
+public class AITrainer {
 
-    MultiLayerPerceptron network;
+    int populationSize = 1000;
+    int generations = 30;
+    int eliteCount = 50;
+    int gamesPerPlayer = 5;
+    int maxSteps = 20000;
 
     Random random = new Random();
+    AIStorage storage = new AIStorage();
 
-    double fitness;
-    double averageBricks;
-    double averagePaddleHits;
-    double averageEmptyHits;
-    double averageWinningSteps;
+    public AIPlayer train() {
 
-    int wins;
-    int misses;
-    int emptyHitLosses;
-    int timeouts;
+        List<AIPlayer> population = new ArrayList<>();
 
-    public AIPlayer() {
+        long[] validationSeeds = createSeeds(20);
 
-        network = new MultiLayerPerceptron(
-                TransferFunctionType.TANH,
-                8, 16, 8, 3
-        );
-    }
+        AIPlayer bestOverall = null;
+        double bestOverallFitness = -Double.MAX_VALUE;
 
-    public Brick findClosestBrick(Game game) {
+        if (storage.exists()) {
 
-        Brick closestBrick = null;
+            System.out.println(
+                    "Continuing previous AI training..."
+            );
 
-        double shortestDistance = Double.MAX_VALUE;
+            AIPlayer savedPlayer = storage.load();
 
-        double ballX = game.ball.x + game.ball.size / 2.0;
-        double ballY = game.ball.y + game.ball.size / 2.0;
+            evaluate(savedPlayer, validationSeeds);
 
-        for (Brick brick : game.bricks) {
+            bestOverall = savedPlayer.copy();
+            bestOverallFitness = savedPlayer.fitness;
 
-            if (!brick.destroyed) {
+            System.out.println("Previous AI performance:");
 
-                double brickX = brick.x + brick.width / 2.0;
-                double brickY = brick.y + brick.height / 2.0;
+            printResults(savedPlayer, validationSeeds.length);
 
-                double distance = Math.hypot(
-                        brickX - ballX,
-                        brickY - ballY
-                );
+            population.add(savedPlayer);
 
-                if (distance < shortestDistance) {
+            while (population.size() < populationSize - 50) {
 
-                    shortestDistance = distance;
-                    closestBrick = brick;
+                AIPlayer child = savedPlayer.copy();
+
+                child.mutate(0.2);
+
+                population.add(child);
+            }
+
+        } else {
+
+            System.out.println(
+                    "Creating a new AI population..."
+            );
+        }
+
+        while (population.size() < populationSize) {
+            population.add(new AIPlayer());
+        }
+
+        for (int generation = 0;
+             generation < generations;
+             generation++) {
+
+            long startTime = System.currentTimeMillis();
+
+            long[] trainingSeeds =
+                    createSeeds(gamesPerPlayer);
+
+            double totalFitness = 0;
+
+            for (AIPlayer player : population) {
+
+                evaluate(player, trainingSeeds);
+
+                totalFitness += player.fitness;
+            }
+
+            population.sort(
+                    Comparator.comparingDouble(
+                            (AIPlayer player) -> player.fitness
+                    ).reversed()
+            );
+
+            AIPlayer bestPlayer = population.getFirst();
+
+            System.out.println(
+                    "Generation " + (generation + 1)
+                            + "/" + generations
+            );
+
+            System.out.printf(
+                    "Best fitness: %.2f%n",
+                    bestPlayer.fitness
+            );
+
+            System.out.printf(
+                    "Average fitness: %.2f%n",
+                    totalFitness / populationSize
+            );
+
+            printResults(bestPlayer, gamesPerPlayer);
+
+            for (int i = 0; i < 5; i++) {
+
+                AIPlayer candidate = population.get(i).copy();
+
+                evaluate(candidate, validationSeeds);
+
+                if (candidate.fitness > bestOverallFitness) {
+
+                    bestOverallFitness = candidate.fitness;
+                    bestOverall = candidate;
                 }
             }
+
+            storage.save(bestOverall);
+
+            System.out.printf(
+                    "Best validation fitness: %.2f%n",
+                    bestOverallFitness
+            );
+
+            double elapsedSeconds =
+                    (System.currentTimeMillis() - startTime)
+                            / 1000.0;
+
+            System.out.printf(
+                    "Generation training time: %.2f seconds%n",
+                    elapsedSeconds
+            );
+
+            System.out.println("------------------------------");
+
+            if (generation == generations - 1) {
+                break;
+            }
+
+            List<AIPlayer> nextGeneration =
+                    new ArrayList<>();
+
+            for (int i = 0; i < eliteCount; i++) {
+                nextGeneration.add(population.get(i));
+            }
+
+            double mutationStrength =
+                    0.6 - 0.5 * generation
+                            / (generations - 1.0);
+
+            while (nextGeneration.size()
+                    < populationSize - 50) {
+
+                AIPlayer parentOne =
+                        selectParent(population);
+
+                AIPlayer child;
+
+                if (random.nextDouble() < 0.5) {
+
+                    child = parentOne.copy();
+
+                } else {
+
+                    AIPlayer parentTwo =
+                            selectParent(population);
+
+                    child = parentOne.crossover(parentTwo);
+                }
+
+                child.mutate(mutationStrength);
+
+                nextGeneration.add(child);
+            }
+
+            while (nextGeneration.size() < populationSize) {
+                nextGeneration.add(new AIPlayer());
+            }
+
+            population = nextGeneration;
         }
 
-        return closestBrick;
+        System.out.println("Final testing:");
+
+        long[] testSeeds = createSeeds(100);
+
+        evaluate(bestOverall, testSeeds);
+
+        printResults(bestOverall, testSeeds.length);
+
+        storage.save(bestOverall);
+
+        return bestOverall;
     }
 
-    public void play(Game game) {
+    public long[] createSeeds(int count) {
 
-        Brick target = findClosestBrick(game);
+        long[] seeds = new long[count];
 
-        double targetX = 0;
-        double targetY = 0;
-
-        if (target != null) {
-
-            targetX = target.x + target.width / 2.0;
-            targetY = target.y + target.height / 2.0;
+        for (int i = 0; i < count; i++) {
+            seeds[i] = random.nextLong();
         }
 
-        double[] inputs = {
+        return seeds;
+    }
 
-                game.ball.x / 400.0 - 1,
+    public AIPlayer selectParent(
+            List<AIPlayer> population) {
 
-                game.ball.y / 300.0 - 1,
+        AIPlayer best = null;
 
-                game.paddle.x / 340.0 - 1,
+        for (int i = 0; i < 5; i++) {
 
-                game.paddle.y / 300.0 - 1,
+            AIPlayer candidate = population.get(
+                    random.nextInt(population.size())
+            );
 
-                game.ball.dx / 5.0,
+            if (best == null ||
+                    candidate.fitness > best.fitness) {
 
-                game.ball.dy / 5.0,
-
-                targetX / 400.0 - 1,
-
-                targetY / 300.0 - 1
-        };
-
-        network.setInput(inputs);
-        network.calculate();
-
-        double[] outputs = network.getOutput();
-
-        int action = 0;
-
-        for (int i = 1; i < outputs.length; i++) {
-
-            if (outputs[i] > outputs[action]) {
-                action = i;
+                best = candidate;
             }
         }
 
-        if (action == 0) {
-
-            game.paddle.moveLeft();
-
-        } else if (action == 1) {
-
-            game.paddle.moveRight();
-        }
+        return best;
     }
 
-    public AIPlayer crossover(AIPlayer other) {
+    public void evaluate(AIPlayer player, long[] seeds) {
 
-        AIPlayer child = new AIPlayer();
+        double totalFitness = 0;
 
-        Double[] firstWeights = network.getWeights();
+        int totalBricks = 0;
+        int totalStartingBricks = 0;
 
-        Double[] secondWeights =
-                other.network.getWeights();
+        double totalBrickCompletion = 0;
 
-        double[] childWeights =
-                new double[firstWeights.length];
+        int totalPaddleHits = 0;
+        int totalEmptyHits = 0;
 
-        for (int i = 0; i < childWeights.length; i++) {
+        int successfulTargets = 0;
+        int failedTargets = 0;
+        int targetAttempts = 0;
 
-            childWeights[i] = random.nextBoolean()
-                    ? firstWeights[i]
-                    : secondWeights[i];
-        }
+        double totalAimError = 0;
 
-        child.network.setWeights(childWeights);
+        long winningSteps = 0;
 
-        return child;
-    }
+        int wins = 0;
+        int misses = 0;
+        int emptyHitLosses = 0;
+        int timeouts = 0;
 
-    public AIPlayer copy() {
+        for (long seed : seeds) {
 
-        AIPlayer child = new AIPlayer();
+            Game game = new Game(true, new Random(seed));
 
-        Double[] weights = network.getWeights();
+            while (!game.gameOver &&
+                    !game.won &&
+                    game.steps < maxSteps) {
 
-        double[] copiedWeights =
-                new double[weights.length];
+                player.play(game);
+                game.update();
+            }
 
-        for (int i = 0; i < weights.length; i++) {
+            if (!game.won && !game.gameOver) {
 
-            copiedWeights[i] = weights[i];
-        }
+                if (game.targetBrick != null) {
+                    game.failedTargets++;
+                    game.targetBrick = null;
+                }
+            }
 
-        child.network.setWeights(copiedWeights);
+            totalFitness += game.getFitness();
 
-        return child;
-    }
+            totalStartingBricks += game.bricks.size();
+            totalBricks += game.bricksHit;
+            totalBrickCompletion += game.getBrickCompletion();
 
-    public void mutate(double mutationStrength) {
+            totalPaddleHits += game.paddleHits;
+            totalEmptyHits += game.totalEmptyHits;
 
-        Double[] weights = network.getWeights();
+            successfulTargets += game.successfulTargets;
+            failedTargets += game.failedTargets;
+            targetAttempts += game.targetAttempts;
+            totalAimError += game.totalAimError;
 
-        double[] mutatedWeights =
-                new double[weights.length];
+            if (game.won) {
 
-        for (int i = 0; i < weights.length; i++) {
+                wins++;
+                winningSteps += game.steps;
 
-            mutatedWeights[i] = weights[i];
+            } else if (game.missedBall) {
 
-            if (random.nextDouble() < 0.15) {
+                misses++;
 
-                mutatedWeights[i] +=
-                        random.nextGaussian()
-                                * mutationStrength;
+            } else if (game.hitLimitReached) {
+
+                emptyHitLosses++;
+
+            } else {
+
+                timeouts++;
+                totalFitness -= 5000;
             }
         }
 
-        network.setWeights(mutatedWeights);
+        player.fitness =
+                totalFitness / seeds.length;
+
+        player.averageStartingBricks =
+                (double) totalStartingBricks / seeds.length;
+
+        player.averageBricks =
+                (double) totalBricks / seeds.length;
+
+        player.averageBrickCompletion =
+                totalBrickCompletion / seeds.length;
+
+        player.averagePaddleHits =
+                (double) totalPaddleHits / seeds.length;
+
+        player.averageEmptyHits =
+                (double) totalEmptyHits / seeds.length;
+
+        player.averageWinningSteps =
+                wins == 0 ? 0 :
+                        (double) winningSteps / wins;
+
+        int completedTargets =
+                successfulTargets + failedTargets;
+
+        player.targetAccuracy =
+                completedTargets == 0 ? 0 :
+                        successfulTargets * 100.0
+                                / completedTargets;
+
+        player.averageAimError =
+                targetAttempts == 0 ? 0 :
+                        Math.toDegrees(
+                                totalAimError / targetAttempts
+                        );
+
+        player.successfulTargets = successfulTargets;
+        player.failedTargets = failedTargets;
+
+        player.wins = wins;
+        player.misses = misses;
+        player.emptyHitLosses = emptyHitLosses;
+        player.timeouts = timeouts;
+    }
+
+    public void printResults(AIPlayer player, int games) {
+
+        System.out.printf(
+                "Average starting bricks: %.2f%n",
+                player.averageStartingBricks
+        );
+
+        System.out.printf(
+                "Average bricks destroyed: %.2f%n",
+                player.averageBricks
+        );
+
+        System.out.printf(
+                "Average brick completion: %.2f%%%n",
+                player.averageBrickCompletion
+        );
+
+        System.out.printf(
+                "Average paddle hits: %.2f%n",
+                player.averagePaddleHits
+        );
+
+        System.out.printf(
+                "Average empty hits: %.2f%n",
+                player.averageEmptyHits
+        );
+
+        System.out.printf(
+                "Closest brick accuracy: %.2f%%%n",
+                player.targetAccuracy
+        );
+
+        System.out.println(
+                "Successful targets: "
+                        + player.successfulTargets + "/"
+                        + (player.successfulTargets
+                        + player.failedTargets)
+        );
+
+        System.out.printf(
+                "Average aiming error: %.2f degrees%n",
+                player.averageAimError
+        );
+
+        System.out.println(
+                "Missed balls: " + player.misses + "/" + games
+        );
+
+        System.out.println(
+                "Empty hit losses: "
+                        + player.emptyHitLosses + "/" + games
+        );
+
+        System.out.println(
+                "Timeouts: " + player.timeouts + "/" + games
+        );
+
+        System.out.println(
+                "Wins: " + player.wins + "/" + games
+        );
+
+        System.out.printf(
+                "Win rate: %.2f%%%n",
+                player.wins * 100.0 / games
+        );
+
+        if (player.wins > 0) {
+
+            System.out.printf(
+                    "Average winning steps: %.2f%n",
+                    player.averageWinningSteps
+            );
+
+            System.out.printf(
+                    "Average winning game time: %.2f seconds%n",
+                    player.averageWinningSteps * 0.01
+            );
+        }
     }
 }

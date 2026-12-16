@@ -1,3 +1,4 @@
+
 package brickbreaker;
 
 import javax.swing.*;
@@ -131,11 +132,27 @@ public class GamePanel extends JPanel
                 game.paddle.height
         );
 
+        Brick target = null;
+
+        if (aiPlayer != null &&
+                !game.gameOver && !game.won) {
+
+            target = game.targetBrick;
+
+            if (target == null) {
+                target = game.findClosestBrick();
+            }
+        }
+
         for (Brick brick : game.bricks) {
 
             if (!brick.destroyed) {
 
-                g.setColor(Color.PINK);
+                if (brick == target) {
+                    g.setColor(Color.GREEN);
+                } else {
+                    g.setColor(Color.PINK);
+                }
 
                 g.fillRect(
                         brick.x,
@@ -147,10 +164,12 @@ public class GamePanel extends JPanel
         }
 
         g.setColor(Color.WHITE);
+
         g.setFont(new Font("Arial", Font.BOLD, 15));
 
         g.drawString(
-                "Bricks: " + game.bricksHit + "/50",
+                "Bricks: " + game.bricksHit
+                        + "/" + game.bricks.size(),
                 20, 20
         );
 
@@ -189,20 +208,52 @@ public class GamePanel extends JPanel
 
             g.drawString(
                     "Empty hits: "
-                            + game.consecutiveEmptyHits
-                            + "/5",
+                            + game.consecutiveEmptyHits + "/5",
                     550, 42
+            );
+
+            g.setColor(Color.GREEN);
+
+            g.drawString(
+                    "Target accuracy: "
+                            + String.format(
+                            "%.1f%%",
+                            game.getTargetAccuracy()
+                    ),
+                    20, 590
+            );
+
+            g.drawString(
+                    "Targets hit: " + game.successfulTargets
+                            + "/" + (game.successfulTargets
+                            + game.failedTargets),
+                    300, 590
+            );
+
+            g.setColor(Color.WHITE);
+
+            g.drawString(
+                    "Completion: "
+                            + String.format(
+                            "%.1f%%",
+                            game.getBrickCompletion()
+                    ),
+                    550, 590
             );
         }
 
         if (game.gameOver || game.won) {
 
             g.setColor(Color.WHITE);
+
             g.setFont(new Font("Arial", Font.BOLD, 40));
 
             if (game.won) {
+
                 g.drawString("You Win!", 310, 300);
+
             } else {
+
                 g.drawString("Game Over", 290, 300);
             }
 
