@@ -6,10 +6,33 @@ group = 'org.example'
 version = '1.0-SNAPSHOT'
 
 repositories {
+    mavenCentral {
+        name = 'visrecJars'
+        metadataSources {
+            artifact()
+        }
+        content {
+            includeVersion('javax.visrec', 'visrec-api', '1.0.0')
+        }
+    }
+
     mavenCentral()
 }
 
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
 dependencies {
+    implementation('com.github.neuroph:neuroph-core:2.98') {
+        exclude group: 'ch.qos.logback', module: 'logback-classic'
+        exclude group: 'ch.qos.logback', module: 'logback-core'
+    }
+
+    implementation 'org.slf4j:slf4j-nop:1.7.36'
+
     testImplementation platform('org.junit:junit-bom:5.10.0')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
